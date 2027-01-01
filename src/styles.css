@@ -457,7 +457,9 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
   .profile__status { margin: 0 24px 22px; justify-self: start; }
 }
 @media (max-width: 760px) {
-  .pillnav { left: 8px; right: 8px; transform: none; max-width: none; justify-content: flex-start; }
+  .pillnav { left: 8px; right: 8px; transform: none; max-width: none; justify-content: center; flex-wrap: wrap; border-radius: 24px; padding: 6px 8px; overflow-x: visible; }
+  .pillnav__home { display: none; }
+  .pillnav__link, .pillnav__acc { padding: 7px 10px; }
   .hero { padding-top: 84px; }
   .hero__sub { font-size: 16px; }
   .hero__cta .btn { flex: 1 1 auto; }
