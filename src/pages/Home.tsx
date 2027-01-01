@@ -192,16 +192,16 @@ export function Home() {
         <section className="sec" id="video">
           <div className="sec__head">
             <span className="kicker">Видео</span>
-            <h2>Мод в движении</h2>
-            <p>Короткая запись геймплея: HUD, свечение рук и мир.</p>
+            <h2>Пруд в движении</h2>
+            <p>Живая запись первого экрана: карпы плывут по кругу, корм и смена сезона по клику.</p>
           </div>
           <div className="video-box">
-            <video controls playsInline preload="metadata" poster={asset('media/hud-day.webp')}>
+            <video controls playsInline muted loop preload="metadata" poster={asset('media/pond-poster.jpg')}>
               <source src={asset('media/gameplay.webm')} type="video/webm" />
               <source src={asset('media/gameplay.mp4')} type="video/mp4" />
             </video>
             <div className="video-meta">
-              <span><Ico name="play" /> Геймплей · 1280×720</span>
+              <span><Ico name="play" /> 3D-пруд · 1280×720</span>
               <span>KoiVisuals {SITE.version}</span>
             </div>
           </div>
