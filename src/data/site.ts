@@ -98,8 +98,6 @@ export const FEATURES: FeatureDef[] = [
   },
 ];
 
-export const HUD_PANELS = ['Островок', 'Зелья', 'Броня', 'Таргет', 'WASD', 'Координаты', 'Кулдауны', 'Инвентарь', 'Миникарта', 'Компас', 'Сессия'] as const;
-
 export type GalleryItem = { id: string; src: string; alt: string; title: string; note: string; tall?: boolean };
 
 export const GALLERY: GalleryItem[] = [

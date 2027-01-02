@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { KoiHero } from '../components/KoiHero';
-import { asset, FAQ_ITEMS, FEATURES, GALLERY, HUD_PANELS, SITE } from '../data/site';
+import { asset, FAQ_ITEMS, FEATURES, GALLERY, SITE } from '../data/site';
 
 function Ico({ name }: { name: 'down' | 'copy' | 'check' | 'ext' | 'arrow' | 'play' | 'close' }) {
   const paths: Record<string, string> = {
@@ -85,8 +85,8 @@ export function Home() {
             <p>Пять больших блоков. Всё включается и настраивается в меню мода на Right Shift.</p>
           </div>
           <div className="feat-grid">
-            {FEATURES.map((f, i) => (
-              <article key={f.id} className={`feat${i === 0 ? ' feat--wide' : ''}`}>
+            {FEATURES.map((f) => (
+              <article key={f.id} className="feat">
                 <div className="feat__top">
                   <h3>{f.title}</h3>
                   <p className="feat__lead">{f.lead}</p>
@@ -98,11 +98,6 @@ export function Home() {
                   ))}
                 </ul>
               </article>
-            ))}
-          </div>
-          <div className="hud-tags" aria-label="Панели HUD 2.0">
-            {HUD_PANELS.map((p) => (
-              <span key={p}>{p}</span>
             ))}
           </div>
         </section>

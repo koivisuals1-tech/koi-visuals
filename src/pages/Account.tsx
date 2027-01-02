@@ -711,7 +711,7 @@ function AccessTab({ uid, setMsg }: { uid: string; setMsg: (m: Msg) => void }) {
         <div>
           <span className="kicker">Текущий доступ</span>
           <h2>Полный доступ</h2>
-          <p className="muted">Все функции мода KoiVisuals {SITE.version} открыты: HUD 2.0, свечение рук, эффекты боя, атмосфера и косметика. Платных тарифов нет.</p>
+          <p className="muted">Все функции мода KoiVisuals {SITE.version} открыты: свечение рук, эффекты боя, атмосфера, косметика и HUD. Платных тарифов нет.</p>
         </div>
         <div className="access__id">
           <span>ID аккаунта</span>
