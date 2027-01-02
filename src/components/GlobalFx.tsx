@@ -4,6 +4,25 @@ type TrailPoint = { x: number; y: number; l: number };
 type Wave = { x: number; y: number; r: number; l: number };
 type Spark = { x: number; y: number; vx: number; vy: number; l: number };
 
+/** UI panels and cards are a dead zone: no trail, ripples or sparks over them. */
+const DEAD_ZONE = [
+  '.panel',
+  '.tile',
+  '.feat',
+  '.steps > li',
+  '.dl',
+  '.dl__hash',
+  '.faq details',
+  '.join',
+  '.lightbox__in',
+  '.site-announce',
+].join(',');
+
+function inDeadZone(e: PointerEvent): boolean {
+  const t = e.target;
+  return t instanceof Element && t.closest(DEAD_ZONE) !== null;
+}
+
 function readAccent(): [number, number, number] {
   const v = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   const hex = v.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
@@ -125,7 +144,7 @@ export function GlobalFx() {
     };
 
     const onMove = (e: PointerEvent) => {
-      if (calm) return;
+      if (calm || inDeadZone(e)) return;
       accent = readAccent();
       trail.push({ x: e.clientX, y: e.clientY, l: 1 });
       if (trail.length > 180) trail.splice(0, trail.length - 180);
@@ -133,6 +152,7 @@ export function GlobalFx() {
     };
 
     const onDown = (e: PointerEvent) => {
+      if (inDeadZone(e)) return;
       accent = readAccent();
       waves.push({ x: e.clientX, y: e.clientY, r: 0, l: 1 });
       if (!calm) {
