@@ -43,6 +43,12 @@ export function ruError(err: unknown): string {
   if (msg.includes('weak') || msg.includes('pwned')) return 'Пароль слишком простой. Придумай другой.';
   if (msg.includes('signups not allowed')) return 'Регистрация сейчас закрыта.';
   if (msg.includes('username')) return 'Этот ник уже занят или не подходит.';
+  if (msg.includes('payload too large') || msg.includes('exceeded the maximum allowed size')) return 'Файл слишком большой — максимум 2 МБ.';
+  if (msg.includes('mime type') || msg.includes('invalid_mime')) return 'Поддерживаются только PNG, JPG и WebP.';
+  if (msg.includes('not_allowed')) return 'Недостаточно прав.';
+  if (msg.includes('cannot_ban_owner')) return 'Владельца нельзя заблокировать.';
+  if (msg.includes('user_not_found')) return 'Пользователь не найден.';
+  if (msg.includes('bad_media_url') || msg.includes('row-level security') || msg.includes('policy')) return 'Не удалось сохранить файл. Попробуй ещё раз.';
   return 'Не получилось. Попробуй ещё раз чуть позже.';
 }
 
@@ -60,6 +66,8 @@ export type Profile = {
   client_version: string | null;
   last_game: string | null;
   equipped: Record<string, string> | null;
+  avatar_url: string | null;
+  banner_url: string | null;
   created_at: string;
 };
 

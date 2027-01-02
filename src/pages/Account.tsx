@@ -1,11 +1,41 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { asset, FAVORITE_FEATURES, SITE } from '../data/site';
 import { AUTH_BOOT_KEY, authRedirect, ruError, supabase, supabaseReady, USERNAME_RE, type CloudConfig, type Friendship, type Profile } from '../lib/supabase';
 
-type Tab = 'overview' | 'access' | 'friends' | 'configs';
+type Tab = 'overview' | 'access' | 'friends' | 'configs' | 'admin';
 type AuthMode = 'signup' | 'signin' | 'reset';
 type Msg = { kind: 'ok' | 'err' | 'info'; text: string } | null;
+
+const MEDIA_EXT: Record<string, string> = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png' };
+
+/** Crops/compresses an uploaded image in the browser so uploads stay small. */
+async function processMedia(file: File, kind: 'avatar' | 'banner'): Promise<{ blob: Blob; ext: string }> {
+  const bitmap = await createImageBitmap(file);
+  const tw = kind === 'avatar' ? 512 : 1600;
+  const th = kind === 'avatar' ? 512 : 500;
+  const canvas = document.createElement('canvas');
+  canvas.width = tw;
+  canvas.height = th;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('canvas');
+  const scale = Math.max(tw / bitmap.width, th / bitmap.height);
+  const sw = tw / scale;
+  const sh = th / scale;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, (bitmap.width - sw) / 2, (bitmap.height - sh) / 2, sw, sh, 0, 0, tw, th);
+  bitmap.close?.();
+  const encode = (type: string, q: number) => new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, q));
+  let blob = await encode('image/webp', kind === 'avatar' ? 0.9 : 0.84);
+  if (!blob || blob.type !== 'image/webp') blob = await encode('image/jpeg', 0.88);
+  for (const q of [0.72, 0.6, 0.5]) {
+    if (blob && blob.size <= 1_900_000) break;
+    blob = await encode('image/jpeg', q);
+  }
+  if (!blob) throw new Error('encode');
+  if (blob.size > 1_900_000) throw new Error('too_large');
+  return { blob, ext: MEDIA_EXT[blob.type] || 'jpg' };
+}
 
 const fmtDate = (iso: string | null | undefined) => {
   if (!iso) return '—';
@@ -374,6 +404,74 @@ type ProfileProps = {
 function ProfileScreen({ session, profile, profileLoading, setProfile, msg, setMsg, onSignedOut }: ProfileProps) {
   const [tab, setTab] = useState<Tab>('overview');
   const [editing, setEditing] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+  const [uploading, setUploading] = useState<'avatar' | 'banner' | null>(null);
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const bannerInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!supabase) return;
+    let alive = true;
+    void supabase.rpc('is_koi_owner').then(({ data }) => {
+      if (alive) setIsOwner(data === true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const uploadMedia = async (kind: 'avatar' | 'banner', file: File | undefined) => {
+    if (!supabase || !profile || !file || uploading) return;
+    if (!MEDIA_EXT[file.type]) {
+      setMsg({ kind: 'err', text: 'Поддерживаются только PNG, JPG и WebP.' });
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      setMsg({ kind: 'err', text: 'Исходный файл больше 12 МБ.' });
+      return;
+    }
+    setUploading(kind);
+    setMsg({ kind: 'info', text: kind === 'avatar' ? 'Загружаем аватар…' : 'Загружаем баннер…' });
+    let path = '';
+    try {
+      const { blob, ext } = await processMedia(file, kind);
+      path = `${profile.id}/${kind}-${Date.now()}.${ext}`;
+      const { error: upErr } = await supabase.storage.from('koi-media').upload(path, blob, {
+        contentType: blob.type,
+        cacheControl: '31536000',
+        upsert: false,
+      });
+      if (upErr) throw upErr;
+      const { data: pub } = supabase.storage.from('koi-media').getPublicUrl(path);
+      const { data, error } = await supabase.rpc('set_profile_media', { p_kind: kind, p_url: pub.publicUrl });
+      if (error) {
+        await supabase.storage.from('koi-media').remove([path]);
+        path = '';
+        throw error;
+      }
+      const prevUrl = kind === 'avatar' ? profile.avatar_url : profile.banner_url;
+      const saved = data as { avatar_url: string | null; banner_url: string | null } | null;
+      setProfile({ ...profile, avatar_url: saved?.avatar_url ?? profile.avatar_url, banner_url: saved?.banner_url ?? profile.banner_url });
+      setMsg({
+        kind: 'ok',
+        text: kind === 'avatar' ? 'Аватар обновлён. Он сохранился в профиле и доступен моду.' : 'Баннер обновлён. Он сохранился в профиле и доступен моду.',
+      });
+      if (prevUrl && prevUrl !== pub.publicUrl) {
+        const oldPath = decodeURIComponent(prevUrl.split('/koi-media/')[1] || '');
+        if (oldPath) void supabase.storage.from('koi-media').remove([oldPath]);
+      }
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : '';
+      setMsg({
+        kind: 'err',
+        text: raw === 'too_large' || raw === 'encode' ? 'Не удалось сжать картинку — попробуй файл поменьше.' : ruError(err),
+      });
+    } finally {
+      setUploading(null);
+      if (avatarInput.current) avatarInput.current.value = '';
+      if (bannerInput.current) bannerInput.current.value = '';
+    }
+  };
 
   const stats = useMemo(() => {
     const p = profile;
@@ -402,12 +500,48 @@ function ProfileScreen({ session, profile, profileLoading, setProfile, msg, setM
     <section className="account">
       <div className="account__wrap">
         <div className="profile">
-          <div className="profile__banner" aria-hidden="true">
-            <img src={asset('logo.webp')} alt="" />
+          <div className={`profile__banner${profile?.banner_url ? ' has-image' : ''}`}>
+            {profile?.banner_url ? (
+              <img className="profile__banner-img" src={profile.banner_url} alt="Баннер профиля" />
+            ) : (
+              <span className="profile__banner-decor" aria-hidden="true" />
+            )}
+            <button
+              type="button"
+              className="profile__banner-btn"
+              onClick={() => bannerInput.current?.click()}
+              disabled={uploading !== null || !profile}
+            >
+              {uploading === 'banner' ? 'Загрузка…' : profile?.banner_url ? 'Заменить баннер' : 'Загрузить баннер'}
+            </button>
+            <input
+              ref={bannerInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="visually-hidden"
+              onChange={(e) => void uploadMedia('banner', e.target.files?.[0])}
+            />
           </div>
           <div className="profile__main">
-            <div className="profile__avatar">
-              <img src={asset('logo-192.png')} alt="Аватар KoiVisuals" width={112} height={112} />
+            <div className="profile__avatar-wrap">
+              <div className="profile__avatar">
+                <img src={profile?.avatar_url || asset('logo-192.png')} alt={`Аватар ${profile?.username || 'KoiVisuals'}`} width={112} height={112} />
+              </div>
+              <button
+                type="button"
+                className="profile__avatar-btn"
+                onClick={() => avatarInput.current?.click()}
+                disabled={uploading !== null || !profile}
+              >
+                {uploading === 'avatar' ? '…' : 'Фото'}
+              </button>
+              <input
+                ref={avatarInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="visually-hidden"
+                onChange={(e) => void uploadMedia('avatar', e.target.files?.[0])}
+              />
             </div>
             <div className="profile__who">
               <div className="profile__name">
@@ -415,6 +549,7 @@ function ProfileScreen({ session, profile, profileLoading, setProfile, msg, setM
                 <span className="badge">Пользователь</span>
                 <span className="badge badge--mono">{badgeId}</span>
                 <span className="badge badge--accent">Аккаунт KoiVisuals</span>
+                {isOwner && <span className="badge badge--owner">Владелец</span>}
               </div>
               <p className="muted">В KoiVisuals с {fmtDate(profile?.created_at || session.user.created_at)} · {session.user.email}</p>
             </div>
@@ -440,6 +575,7 @@ function ProfileScreen({ session, profile, profileLoading, setProfile, msg, setM
               ['access', 'Доступ'],
               ['friends', 'Друзья'],
               ['configs', 'Конфиги'],
+              ...(isOwner ? ([['admin', 'Админка']] as [Tab, string][]) : []),
             ] as [Tab, string][]
           ).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'is-on' : ''} onClick={() => { setTab(id); setMsg(null); }}>
@@ -493,6 +629,8 @@ function ProfileScreen({ session, profile, profileLoading, setProfile, msg, setM
         {tab === 'friends' && profile && <FriendsTab profile={profile} setProfile={setProfile} setMsg={setMsg} />}
 
         {tab === 'configs' && <ConfigsTab uid={uid} setMsg={setMsg} />}
+
+        {tab === 'admin' && isOwner && <AdminTab setMsg={setMsg} ownerId={uid} />}
       </div>
     </section>
   );
@@ -876,6 +1014,232 @@ function ConfigsTab({ uid, setMsg }: { uid: string; setMsg: (m: Msg) => void }) 
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+type AdminUser = {
+  id: string;
+  email: string | null;
+  created_at: string;
+  last_sign_in_at: string | null;
+  email_confirmed_at: string | null;
+  banned: boolean;
+  username: string | null;
+  plan: 'free' | 'premium' | null;
+  favorite_feature: string | null;
+  bio: string | null;
+  avatar_url: string | null;
+  banner_url: string | null;
+  play_seconds: number;
+  sessions: number;
+  client_version: string | null;
+  last_game: string | null;
+  last_launch_at: string | null;
+  configs: number;
+};
+
+type AdminData = {
+  stats: { users: number; confirmed: number; premium: number; configs: number; friendships: number; banned: number };
+  users: AdminUser[];
+};
+
+type AdminConfig = { id: string; name: string; updated_at: string; payload: Record<string, unknown> };
+
+function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: string }) {
+  const [data, setData] = useState<AdminData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [openUser, setOpenUser] = useState<AdminUser | null>(null);
+  const [configs, setConfigs] = useState<AdminConfig[] | null>(null);
+  const [viewCfg, setViewCfg] = useState<AdminConfig | null>(null);
+
+  const load = useCallback(async () => {
+    if (!supabase) return;
+    const { data: d, error } = await supabase.rpc('admin_overview');
+    if (error) {
+      setMsg({ kind: 'err', text: ruError(error) });
+    } else {
+      setData(d as AdminData);
+    }
+    setLoading(false);
+  }, [setMsg]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const toggleBan = async (u: AdminUser) => {
+    if (!supabase || busy) return;
+    if (!u.banned && !window.confirm(`Заблокировать ${u.username || u.email}? Пользователь не сможет входить, пока ты не снимешь блокировку.`)) return;
+    setBusy(u.id);
+    const { error } = await supabase.rpc('admin_set_ban', { p_user: u.id, p_banned: !u.banned });
+    setBusy(null);
+    if (error) setMsg({ kind: 'err', text: ruError(error) });
+    else {
+      setMsg({ kind: 'ok', text: u.banned ? 'Пользователь разблокирован.' : 'Пользователь заблокирован.' });
+      void load();
+    }
+  };
+
+  const togglePlan = async (u: AdminUser) => {
+    if (!supabase || busy) return;
+    const next = u.plan === 'premium' ? 'free' : 'premium';
+    setBusy(u.id);
+    const { error } = await supabase.rpc('admin_set_plan', { p_user: u.id, p_plan: next });
+    setBusy(null);
+    if (error) setMsg({ kind: 'err', text: ruError(error) });
+    else {
+      setMsg({ kind: 'ok', text: next === 'premium' ? 'Выдан Премиум.' : 'Премиум снят.' });
+      void load();
+    }
+  };
+
+  const openConfigs = async (u: AdminUser) => {
+    if (!supabase) return;
+    setOpenUser(u);
+    setConfigs(null);
+    setViewCfg(null);
+    const { data: d, error } = await supabase.rpc('admin_user_configs', { p_user: u.id });
+    if (error) {
+      setMsg({ kind: 'err', text: ruError(error) });
+      setConfigs([]);
+    } else {
+      setConfigs((d as AdminConfig[]) || []);
+    }
+  };
+
+  const q = query.trim().toLowerCase();
+  const users = (data?.users || []).filter(
+    (u) => !q || (u.username || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q) || u.id.toLowerCase().includes(q),
+  );
+  const statsList = data
+    ? [
+        { k: 'Всего аккаунтов', v: String(data.stats.users) },
+        { k: 'Почта подтверждена', v: String(data.stats.confirmed) },
+        { k: 'Премиум', v: String(data.stats.premium) },
+        { k: 'Облачных конфигов', v: String(data.stats.configs) },
+        { k: 'Дружб', v: String(data.stats.friendships) },
+        { k: 'Заблокировано', v: String(data.stats.banned) },
+      ]
+    : [];
+
+  return (
+    <div className="ov admin">
+      <div className="panel admin__head">
+        <div>
+          <span className="kicker">Только владелец</span>
+          <h2>Админка KoiVisuals</h2>
+          <p className="muted">Доступ проверяется на сервере по ID владельца. Остальные пользователи видят только свой профиль, а вызовы админки для них отклоняются базой.</p>
+        </div>
+        <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setLoading(true); void load(); }}>Обновить</button>
+      </div>
+
+      {loading && !data ? (
+        <div className="panel"><p className="muted">Загружаем данные…</p></div>
+      ) : data ? (
+        <>
+          <div className="tiles admin__tiles">
+            {statsList.map((s) => (
+              <div className="tile" key={s.k}>
+                <span>{s.k}</span>
+                <b>{s.v}</b>
+              </div>
+            ))}
+          </div>
+
+          <div className="panel">
+            <div className="friends__head">
+              <div>
+                <span className="kicker">Пользователи</span>
+                <h2>{users.length} из {data.users.length}</h2>
+              </div>
+              <input
+                className="admin__search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Поиск: ник, почта, ID"
+                aria-label="Поиск пользователей"
+              />
+            </div>
+            {users.length === 0 ? (
+              <p className="muted">Никого не найдено.</p>
+            ) : (
+              <ul className="adminlist">
+                {users.map((u) => (
+                  <li key={u.id}>
+                    <img className="adminlist__av" src={u.avatar_url || asset('logo-192.png')} alt="" width={44} height={44} />
+                    <div className="adminlist__who">
+                      <div className="adminlist__name">
+                        <b>{u.username || 'Без ника'}</b>
+                        {u.id === ownerId && <span className="badge badge--owner">Ты</span>}
+                        <span className={`badge${u.banned ? ' badge--danger' : u.plan === 'premium' ? ' badge--accent' : ''}`}>
+                          {u.banned ? 'Заблокирован' : u.plan === 'premium' ? 'Премиум' : 'Обычный'}
+                        </span>
+                        {!u.email_confirmed_at && <span className="badge">Почта не подтверждена</span>}
+                      </div>
+                      <small>{u.email || '—'} · регистрация {fmtDate(u.created_at)} · вход {u.last_sign_in_at ? fmtDate(u.last_sign_in_at) : '—'} · конфигов {u.configs}</small>
+                      <small>
+                        ID {u.id} · в игре {fmtPlay(u.play_seconds)} · сессий {u.sessions}
+                        {u.client_version ? ` · клиент ${u.client_version}` : ''}
+                        {u.favorite_feature ? ` · любит «${u.favorite_feature}»` : ''}
+                      </small>
+                    </div>
+                    <div className="adminlist__act">
+                      <button type="button" className="mini" onClick={() => void openConfigs(u)}>Конфиги</button>
+                      {u.id !== ownerId && (
+                        <button type="button" className="mini" onClick={() => void togglePlan(u)} disabled={busy === u.id}>
+                          {u.plan === 'premium' ? 'Снять премиум' : 'Дать премиум'}
+                        </button>
+                      )}
+                      {u.id !== ownerId && (
+                        <button
+                          type="button"
+                          className={`mini${u.banned ? ' mini--ok' : ' mini--danger'}`}
+                          onClick={() => void toggleBan(u)}
+                          disabled={busy === u.id}
+                        >
+                          {u.banned ? 'Разблокировать' : 'Заблокировать'}
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {openUser && (
+            <div className="panel">
+              <div className="friends__head">
+                <div>
+                  <span className="kicker">Конфиги пользователя</span>
+                  <h2>{openUser.username || openUser.email}</h2>
+                </div>
+                <button type="button" className="mini" onClick={() => { setOpenUser(null); setViewCfg(null); }}>Закрыть</button>
+              </div>
+              {configs === null ? (
+                <p className="muted">Загружаем конфиги…</p>
+              ) : configs.length === 0 ? (
+                <p className="muted">У этого пользователя пока нет облачных конфигов.</p>
+              ) : (
+                <ul className="cfglist">
+                  {configs.map((c) => (
+                    <li key={c.id}>
+                      <div><b>{c.name}</b><small>обновлён {fmtDate(c.updated_at)}</small></div>
+                      <button type="button" className="mini" onClick={() => setViewCfg(c)}>JSON</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {viewCfg && <pre className="jsonview">{JSON.stringify(viewCfg.payload, null, 2)}</pre>}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="panel"><p className="muted">Нет данных. Нажми «Обновить».</p></div>
+      )}
     </div>
   );
 }
