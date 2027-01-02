@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { asset, FAVORITE_FEATURES, SITE } from '../data/site';
-import { authRedirect, ruError, supabase, supabaseReady, USERNAME_RE, type CloudConfig, type Friendship, type Profile } from '../lib/supabase';
+import { AUTH_BOOT_KEY, authRedirect, ruError, supabase, supabaseReady, USERNAME_RE, type CloudConfig, type Friendship, type Profile } from '../lib/supabase';
 
 type Tab = 'overview' | 'access' | 'friends' | 'configs';
 type AuthMode = 'signup' | 'signin' | 'reset';
@@ -37,39 +37,45 @@ export function Account() {
     if (!supabase) return;
     let alive = true;
     const params = new URLSearchParams(window.location.search);
-    const code = params.get('code');
-    const type = params.get('type');
-    const error = params.get('error_description') || params.get('error');
-    const hadAuth = params.get('auth') === 'callback' || Boolean(code) || Boolean(error);
+    const hadAuth = params.get('auth') === 'callback';
     const cleanUrl = () => {
       if (hadAuth) window.history.replaceState(null, '', `${window.location.pathname}#/account`);
     };
 
     void (async () => {
-      if (code) {
-        try {
-          const { data, error: exErr } = await supabase.auth.exchangeCodeForSession(code);
-          if (!alive) return;
-          cleanUrl();
-          if (exErr) {
-            setMsg({ kind: 'err', text: 'Ссылка устарела или уже использована. Запроси письмо ещё раз.' });
-            setSession(null);
-          } else {
-            setSession(data.session ?? null);
-            if (type === 'recovery') setRecovery(true);
-          }
-        } catch {
-          if (!alive) return;
-          cleanUrl();
-          setMsg({ kind: 'err', text: 'Нет связи с сервером. Проверь интернет и попробуй снова.' });
+      let boot: { access_token?: string | null; refresh_token?: string | null; type?: string | null; error_description?: string | null } | null = null;
+      try {
+        const raw = sessionStorage.getItem(AUTH_BOOT_KEY);
+        if (raw) {
+          boot = JSON.parse(raw);
+          sessionStorage.removeItem(AUTH_BOOT_KEY);
+        }
+      } catch {
+        boot = null;
+      }
+      if (boot?.error_description) {
+        cleanUrl();
+        setMsg({ kind: 'err', text: 'Ссылка недействительна или устарела. Попробуй ещё раз.' });
+        setSession(null);
+        return;
+      }
+      if (boot?.access_token && boot?.refresh_token) {
+        const { data, error: sErr } = await supabase.auth.setSession({
+          access_token: boot.access_token,
+          refresh_token: boot.refresh_token,
+        });
+        if (!alive) return;
+        cleanUrl();
+        if (sErr) {
+          setMsg({ kind: 'err', text: 'Ссылка устарела или уже использована. Запроси письмо ещё раз.' });
           setSession(null);
+        } else {
+          setSession(data.session ?? null);
+          if (boot.type === 'recovery') setRecovery(true);
         }
         return;
       }
-      if (hadAuth) {
-        cleanUrl();
-        if (error) setMsg({ kind: 'err', text: 'Ссылка недействительна или устарела. Попробуй ещё раз.' });
-      }
+      if (hadAuth) cleanUrl();
       const { data } = await supabase.auth.getSession();
       if (alive) setSession(data.session ?? null);
     })();

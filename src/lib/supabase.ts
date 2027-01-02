@@ -12,19 +12,21 @@ export const supabase: SupabaseClient | null = supabaseReady
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,
-        flowType: 'pkce',
+        flowType: 'implicit',
       },
     })
   : null;
 
 /**
  * Where Supabase should send the user after confirming email / resetting password.
- * The `?auth=callback` marker keeps the PKCE `code` in the real query string even
- * though the site uses hash routing, so the app can exchange it reliably.
+ * No hash here: tokens arrive in the URL fragment and main.tsx hands them to
+ * the account page. This works even when the email link is opened in another browser.
  */
 export function authRedirect(): string {
-  return `${window.location.origin}${window.location.pathname}?auth=callback#/account`;
+  return `${window.location.origin}${window.location.pathname}`;
 }
+
+export const AUTH_BOOT_KEY = 'koi-auth-boot';
 
 /** Short Russian messages, never exposing raw backend details. */
 export function ruError(err: unknown): string {
