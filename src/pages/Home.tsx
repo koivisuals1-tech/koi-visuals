@@ -1,10 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PondScene } from '../components/PondScene';
-import { useTheme } from '../theme';
-import { asset, FAQ_ITEMS, FEATURES, GALLERY, HUD_PANELS, SEASONS, SITE } from '../data/site';
-
-type Toast = { id: number; text: string; tone: 'fact' | 'food' | 'gold' };
+import { KoiHero } from '../components/KoiHero';
+import { asset, FAQ_ITEMS, FEATURES, GALLERY, HUD_PANELS, SITE } from '../data/site';
 
 function Ico({ name }: { name: 'down' | 'copy' | 'check' | 'ext' | 'arrow' | 'play' | 'close' }) {
   const paths: Record<string, string> = {
@@ -58,15 +55,7 @@ function Copy({ value, label = 'Скопировать SHA-256' }: { value: stri
 }
 
 export function Home() {
-  const { season, cycleSeason } = useTheme();
-  const [toast, setToast] = useState<Toast | null>(null);
   const [lightbox, setLightbox] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 4200);
-    return () => window.clearTimeout(t);
-  }, [toast]);
 
   useEffect(() => {
     if (lightbox === null) return;
@@ -84,59 +73,9 @@ export function Home() {
     };
   }, [lightbox]);
 
-  const toastText = useMemo(() => toast?.text ?? '', [toast]);
-
   return (
     <>
-      <header className="hero" id="top">
-        <div className="hero__copy">
-          <span className="hero__tag">
-            <img src={asset('logo-192.png')} alt="" width={20} height={20} />
-            Minecraft {SITE.minecraft} · Fabric · v{SITE.version}
-          </span>
-          <h1>
-            Koi<span>Visuals</span>
-          </h1>
-          <p className="hero__sub">Визуальный мод для Minecraft Java Edition. HUD 2.0, свечение рук, эффекты боя и атмосфера — один JAR, без лаунчера.</p>
-          <div className="hero__cta">
-            <a className="btn btn--light" href={SITE.release} target="_blank" rel="noopener noreferrer">
-              <Ico name="down" />
-              Скачать {SITE.version}
-            </a>
-            <Link className="btn btn--ghost" to="/account">
-              Создать аккаунт
-              <Ico name="arrow" />
-            </Link>
-          </div>
-          <div className="hero__stats">
-            <span><b>{SITE.jarSize}</b> JAR</span>
-            <span><b>11</b> панелей HUD</span>
-            <span><b>4</b> темы</span>
-            <span><b>5</b> режимов свечения</span>
-          </div>
-        </div>
-
-        <div className="pond-wrap">
-          <div className="pond-stage" id="pond">
-            <img className="pond-fallback" src={asset('logo.webp')} alt="" />
-            <PondScene
-              season={season}
-              onCycle={cycleSeason}
-              onToast={(text, tone) => setToast({ id: Date.now(), text, tone })}
-            />
-            <div className={`pond-toast${toast ? ' is-on' : ''}${toast?.tone === 'gold' ? ' is-gold' : ''}`} role="status" aria-live="polite">
-              {toastText}
-            </div>
-            <span className="pond-season">{SEASONS[season].label}</span>
-          </div>
-          <ul className="pond-hints" aria-label="Что можно делать с прудом">
-            <li><i />Клик по карпу — рывок и факт о моде</li>
-            <li><i />Клик по воде — корм и круги</li>
-            <li><i />Центр пруда — день, ночь, сакура, зима</li>
-            <li><i />5 кликов по карпу — золотой карп</li>
-          </ul>
-        </div>
-      </header>
+      <KoiHero />
 
       <main>
         <section className="sec" id="features">
@@ -192,8 +131,8 @@ export function Home() {
         <section className="sec" id="video">
           <div className="sec__head">
             <span className="kicker">Видео</span>
-            <h2>Пруд в движении</h2>
-            <p>Живая запись первого экрана: карпы плывут по кругу, корм и смена сезона по клику.</p>
+            <h2>Кои в движении</h2>
+            <p>Живая запись первого экрана: два кои плывут по кругу, реагируют на курсор и меняют окрас по клику.</p>
           </div>
           <div className="video-box">
             <video controls playsInline muted loop preload="metadata" poster={asset('media/pond-poster.jpg')}>
@@ -201,7 +140,7 @@ export function Home() {
               <source src={asset('media/gameplay.mp4')} type="video/mp4" />
             </video>
             <div className="video-meta">
-              <span><Ico name="play" /> 3D-пруд · 1280×720</span>
+              <span><Ico name="play" /> Первый экран · 1280×720</span>
               <span>KoiVisuals {SITE.version}</span>
             </div>
           </div>

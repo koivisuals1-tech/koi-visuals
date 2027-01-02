@@ -11,16 +11,19 @@ export const supabase: SupabaseClient | null = supabaseReady
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true,
+        detectSessionInUrl: false,
         flowType: 'pkce',
       },
     })
   : null;
 
-/** Where Supabase should send the user after confirming email / resetting password. */
-export function authRedirect(query = ''): string {
-  const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}${query ? `?${query}` : ''}#/account`;
+/**
+ * Where Supabase should send the user after confirming email / resetting password.
+ * The `?auth=callback` marker keeps the PKCE `code` in the real query string even
+ * though the site uses hash routing, so the app can exchange it reliably.
+ */
+export function authRedirect(): string {
+  return `${window.location.origin}${window.location.pathname}?auth=callback#/account`;
 }
 
 /** Short Russian messages, never exposing raw backend details. */

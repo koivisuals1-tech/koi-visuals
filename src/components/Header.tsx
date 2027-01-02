@@ -32,6 +32,7 @@ export function Header() {
     <nav className="pillnav" aria-label="Навигация">
       <Link to="/" className="pillnav__home" aria-label="Koi Visuals — на главную" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
         <img src={asset('logo-192.png')} alt="" width={34} height={34} />
+        <span className="pillnav__name">KoiVisuals</span>
       </Link>
       {NAV_ITEMS.map((item) => (
         <button

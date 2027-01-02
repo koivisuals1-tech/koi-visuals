@@ -29,16 +29,56 @@ export function Account() {
   const [session, setSession] = useState<Session | null | undefined>(supabaseReady ? undefined : null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [recovery, setRecovery] = useState(false);
+  const [recoveryPw, setRecoveryPw] = useState('');
+  const [msg, setMsg] = useState<Msg>(null);
 
   useEffect(() => {
     if (!supabase) return;
     let alive = true;
-    supabase.auth.getSession().then(({ data }) => {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const type = params.get('type');
+    const error = params.get('error_description') || params.get('error');
+    const hadAuth = params.get('auth') === 'callback' || Boolean(code) || Boolean(error);
+    const cleanUrl = () => {
+      if (hadAuth) window.history.replaceState(null, '', `${window.location.pathname}#/account`);
+    };
+
+    void (async () => {
+      if (code) {
+        try {
+          const { data, error: exErr } = await supabase.auth.exchangeCodeForSession(code);
+          if (!alive) return;
+          cleanUrl();
+          if (exErr) {
+            setMsg({ kind: 'err', text: 'Ссылка устарела или уже использована. Запроси письмо ещё раз.' });
+            setSession(null);
+          } else {
+            setSession(data.session ?? null);
+            if (type === 'recovery') setRecovery(true);
+          }
+        } catch {
+          if (!alive) return;
+          cleanUrl();
+          setMsg({ kind: 'err', text: 'Нет связи с сервером. Проверь интернет и попробуй снова.' });
+          setSession(null);
+        }
+        return;
+      }
+      if (hadAuth) {
+        cleanUrl();
+        if (error) setMsg({ kind: 'err', text: 'Ссылка недействительна или устарела. Попробуй ещё раз.' });
+      }
+      const { data } = await supabase.auth.getSession();
       if (alive) setSession(data.session ?? null);
-    });
+    })();
+
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
-      setSession(s);
+      if (!alive) return;
       if (event === 'PASSWORD_RECOVERY') setRecovery(true);
+      if (event === 'SIGNED_OUT') setSession(null);
+      else if (event !== 'INITIAL_SESSION') setSession(s);
     });
     return () => {
       alive = false;
@@ -76,11 +116,6 @@ export function Account() {
       alive = false;
     };
   }, [session?.user?.id]);
-
-  // Password recovery form state lives here so the auth state listener can switch to it.
-  const [recovery, setRecovery] = useState(false);
-  const [recoveryPw, setRecoveryPw] = useState('');
-  const [msg, setMsg] = useState<Msg>(null);
 
   if (!supabaseReady) {
     return (
