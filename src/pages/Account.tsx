@@ -1031,6 +1031,7 @@ type AdminUser = {
   bio: string | null;
   avatar_url: string | null;
   banner_url: string | null;
+  show_status: boolean | null;
   play_seconds: number;
   sessions: number;
   client_version: string | null;
@@ -1045,6 +1046,36 @@ type AdminData = {
 };
 
 type AdminConfig = { id: string; name: string; updated_at: string; payload: Record<string, unknown> };
+type SiteSettings = { announcement: string; announcement_active: boolean };
+type AuditEntry = {
+  id: number;
+  action: string;
+  target_id: string | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
+  actor_email: string | null;
+};
+type EditUserForm = {
+  username: string;
+  bio: string;
+  favorite: string;
+  plan: 'free' | 'premium';
+  showStatus: boolean;
+  avatarUrl: string;
+  bannerUrl: string;
+};
+type CfgEdit = { id: string | null; name: string; payload: string };
+
+const AUDIT_LABELS: Record<string, string> = {
+  update_user: 'Изменён профиль',
+  delete_user: 'Удалён аккаунт',
+  add_config: 'Добавлен конфиг',
+  update_config: 'Изменён конфиг',
+  delete_config: 'Удалён конфиг',
+  site_settings: 'Объявление на сайте',
+  set_plan: 'Изменён тариф',
+  set_ban: 'Блокировка',
+};
 
 function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: string }) {
   const [data, setData] = useState<AdminData | null>(null);
@@ -1054,21 +1085,47 @@ function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: stri
   const [openUser, setOpenUser] = useState<AdminUser | null>(null);
   const [configs, setConfigs] = useState<AdminConfig[] | null>(null);
   const [viewCfg, setViewCfg] = useState<AdminConfig | null>(null);
+  const [cfgEdit, setCfgEdit] = useState<CfgEdit | null>(null);
+  const [editUser, setEditUser] = useState<AdminUser | null>(null);
+  const [editForm, setEditForm] = useState<EditUserForm | null>(null);
+  const [site, setSite] = useState<SiteSettings | null>(null);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [siteBusy, setSiteBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (!supabase) return;
-    const { data: d, error } = await supabase.rpc('admin_overview');
-    if (error) {
-      setMsg({ kind: 'err', text: ruError(error) });
+    const [ov, st, au] = await Promise.all([
+      supabase.rpc('admin_overview'),
+      supabase.from('site_settings').select('announcement,announcement_active').eq('id', 1).maybeSingle(),
+      supabase.rpc('admin_audit_log', { p_limit: 60 }),
+    ]);
+    if (ov.error) {
+      setMsg({ kind: 'err', text: ruError(ov.error) });
     } else {
-      setData(d as AdminData);
+      setData(ov.data as AdminData);
     }
+    if (st.data) {
+      const s = st.data as SiteSettings;
+      setSite({ announcement: s.announcement || '', announcement_active: Boolean(s.announcement_active) });
+    }
+    if (Array.isArray(au.data)) setAudit(au.data as AuditEntry[]);
     setLoading(false);
   }, [setMsg]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const reloadConfigs = async (userId: string) => {
+    if (!supabase) return;
+    const { data: d, error } = await supabase.rpc('admin_user_configs', { p_user: userId });
+    if (error) {
+      setMsg({ kind: 'err', text: ruError(error) });
+      setConfigs([]);
+    } else {
+      setConfigs((d as AdminConfig[]) || []);
+    }
+  };
 
   const toggleBan = async (u: AdminUser) => {
     if (!supabase || busy) return;
@@ -1101,12 +1158,151 @@ function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: stri
     setOpenUser(u);
     setConfigs(null);
     setViewCfg(null);
-    const { data: d, error } = await supabase.rpc('admin_user_configs', { p_user: u.id });
+    setCfgEdit(null);
+    await reloadConfigs(u.id);
+  };
+
+  const startEditUser = (u: AdminUser) => {
+    setEditUser(u);
+    setEditForm({
+      username: u.username || '',
+      bio: u.bio || '',
+      favorite: u.favorite_feature || '',
+      plan: u.plan === 'premium' ? 'premium' : 'free',
+      showStatus: u.show_status !== false,
+      avatarUrl: u.avatar_url || '',
+      bannerUrl: u.banner_url || '',
+    });
+  };
+
+  const saveUser = async () => {
+    if (!supabase || !editUser || !editForm || busy) return;
+    if (!USERNAME_RE.test(editForm.username.trim())) {
+      setMsg({ kind: 'err', text: 'Ник: 3–20 латинских букв, цифр или _.' });
+      return;
+    }
+    setBusy(editUser.id);
+    const { error } = await supabase.rpc('admin_update_user', {
+      p_user: editUser.id,
+      p_username: editForm.username.trim(),
+      p_bio: editForm.bio,
+      p_favorite: editForm.favorite,
+      p_plan: editForm.plan,
+      p_show_status: editForm.showStatus,
+      p_avatar_url: editForm.avatarUrl.trim() || null,
+      p_banner_url: editForm.bannerUrl.trim() || null,
+    });
+    setBusy(null);
+    if (error) setMsg({ kind: 'err', text: ruError(error) });
+    else {
+      setMsg({ kind: 'ok', text: 'Профиль обновлён.' });
+      setEditUser(null);
+      setEditForm(null);
+      void load();
+    }
+  };
+
+  const deleteUser = async (u: AdminUser) => {
+    if (!supabase || busy) return;
+    if (!window.confirm(`Удалить аккаунт ${u.username || u.email}? Профиль, конфиги и вход будут удалены безвозвратно.`)) return;
+    setBusy(u.id);
+    const { error } = await supabase.rpc('admin_delete_user', { p_user: u.id });
+    setBusy(null);
     if (error) {
       setMsg({ kind: 'err', text: ruError(error) });
-      setConfigs([]);
-    } else {
-      setConfigs((d as AdminConfig[]) || []);
+      return;
+    }
+    setMsg({ kind: 'ok', text: 'Аккаунт удалён.' });
+    if (editUser?.id === u.id) {
+      setEditUser(null);
+      setEditForm(null);
+    }
+    if (openUser?.id === u.id) {
+      setOpenUser(null);
+      setConfigs(null);
+      setViewCfg(null);
+      setCfgEdit(null);
+    }
+    void load();
+  };
+
+  const startAddCfg = () => {
+    if (!openUser) return;
+    setViewCfg(null);
+    setCfgEdit({ id: null, name: '', payload: '{\n  \n}' });
+  };
+
+  const startEditCfg = (c: AdminConfig) => {
+    setViewCfg(null);
+    setCfgEdit({ id: c.id, name: c.name, payload: JSON.stringify(c.payload, null, 2) });
+  };
+
+  const saveCfg = async () => {
+    if (!supabase || !openUser || !cfgEdit || busy) return;
+    const name = cfgEdit.name.trim();
+    if (name.length < 1 || name.length > 60) {
+      setMsg({ kind: 'err', text: 'Название конфига: от 1 до 60 символов.' });
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cfgEdit.payload || '{}');
+    } catch {
+      setMsg({ kind: 'err', text: 'JSON некорректен — проверь скобки, кавычки и запятые.' });
+      return;
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      setMsg({ kind: 'err', text: 'JSON конфига должен быть объектом { ... }.' });
+      return;
+    }
+    setBusy('cfg');
+    const { error } = cfgEdit.id
+      ? await supabase.rpc('admin_update_config', { p_id: cfgEdit.id, p_name: name, p_payload: parsed })
+      : await supabase.rpc('admin_add_config', { p_user: openUser.id, p_name: name, p_payload: parsed });
+    setBusy(null);
+    if (error) {
+      setMsg({ kind: 'err', text: ruError(error) });
+      return;
+    }
+    setMsg({ kind: 'ok', text: cfgEdit.id ? 'Конфиг обновлён.' : 'Конфиг добавлен.' });
+    setCfgEdit(null);
+    await reloadConfigs(openUser.id);
+    void load();
+  };
+
+  const deleteCfg = async (c: AdminConfig) => {
+    if (!supabase || !openUser || busy) return;
+    if (!window.confirm(`Удалить конфиг «${c.name}»?`)) return;
+    setBusy('cfg');
+    const { error } = await supabase.rpc('admin_delete_config', { p_id: c.id });
+    setBusy(null);
+    if (error) {
+      setMsg({ kind: 'err', text: ruError(error) });
+      return;
+    }
+    setMsg({ kind: 'ok', text: 'Конфиг удалён.' });
+    if (viewCfg?.id === c.id) setViewCfg(null);
+    if (cfgEdit?.id === c.id) setCfgEdit(null);
+    await reloadConfigs(openUser.id);
+    void load();
+  };
+
+  const saveSite = async () => {
+    if (!supabase || !site || siteBusy) return;
+    if (site.announcement.length > 500) {
+      setMsg({ kind: 'err', text: 'Объявление длиннее 500 символов.' });
+      return;
+    }
+    setSiteBusy(true);
+    const { error } = await supabase.rpc('admin_set_site_settings', {
+      p_announcement: site.announcement,
+      p_active: site.announcement_active,
+    });
+    setSiteBusy(false);
+    if (error) setMsg({ kind: 'err', text: ruError(error) });
+    else {
+      setMsg({ kind: 'ok', text: site.announcement_active && site.announcement.trim() ? 'Объявление опубликовано на сайте.' : 'Настройки сайта сохранены.' });
+      void load();
     }
   };
 
@@ -1131,7 +1327,7 @@ function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: stri
         <div>
           <span className="kicker">Только владелец</span>
           <h2>Админка KoiVisuals</h2>
-          <p className="muted">Доступ проверяется на сервере по ID владельца. Остальные пользователи видят только свой профиль, а вызовы админки для них отклоняются базой.</p>
+          <p className="muted">Полный доступ к сайту. Права проверяются на сервере по ID владельца: у других аккаунтов этой вкладки нет, а вызовы админки база отклоняет.</p>
         </div>
         <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setLoading(true); void load(); }}>Обновить</button>
       </div>
@@ -1140,6 +1336,40 @@ function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: stri
         <div className="panel"><p className="muted">Загружаем данные…</p></div>
       ) : data ? (
         <>
+          <div className="panel">
+            <div className="friends__head">
+              <div>
+                <span className="kicker">Сайт</span>
+                <h2>Объявление на всех страницах</h2>
+              </div>
+            </div>
+            {site ? (
+              <div className="adminform">
+                <label className="field">
+                  Текст объявления (до 500 символов)
+                  <textarea
+                    value={site.announcement}
+                    maxLength={500}
+                    placeholder="Например: Сегодня вышло обновление 2.0.5 — подробности в Discord."
+                    onChange={(e) => setSite({ ...site, announcement: e.target.value })}
+                  />
+                </label>
+                <label className="adminform__check">
+                  <input type="checkbox" checked={site.announcement_active} onChange={(e) => setSite({ ...site, announcement_active: e.target.checked })} />
+                  Показывать объявление внизу сайта
+                </label>
+                <div className="admin__actions">
+                  <button type="button" className="btn btn--sm btn--accent" disabled={siteBusy} onClick={() => void saveSite()}>
+                    {siteBusy ? 'Сохраняем…' : 'Опубликовать'}
+                  </button>
+                  <span className="muted admin__hint">{site.announcement.length}/500 · видят все посетители, пока не закроют</span>
+                </div>
+              </div>
+            ) : (
+              <p className="muted">Загружаем настройки…</p>
+            )}
+          </div>
+
           <div className="tiles admin__tiles">
             {statsList.map((s) => (
               <div className="tile" key={s.k}>
@@ -1188,6 +1418,7 @@ function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: stri
                     </div>
                     <div className="adminlist__act">
                       <button type="button" className="mini" onClick={() => void openConfigs(u)}>Конфиги</button>
+                      <button type="button" className="mini" onClick={() => startEditUser(u)}>Изменить</button>
                       {u.id !== ownerId && (
                         <button type="button" className="mini" onClick={() => void togglePlan(u)} disabled={busy === u.id}>
                           {u.plan === 'premium' ? 'Снять премиум' : 'Дать премиум'}
@@ -1203,6 +1434,11 @@ function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: stri
                           {u.banned ? 'Разблокировать' : 'Заблокировать'}
                         </button>
                       )}
+                      {u.id !== ownerId && (
+                        <button type="button" className="mini mini--danger" onClick={() => void deleteUser(u)} disabled={busy === u.id}>
+                          Удалить
+                        </button>
+                      )}
                     </div>
                   </li>
                 ))}
@@ -1210,14 +1446,72 @@ function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: stri
             )}
           </div>
 
+          {editUser && editForm && (
+            <div className="panel">
+              <div className="friends__head">
+                <div>
+                  <span className="kicker">Редактирование профиля</span>
+                  <h2>{editUser.username || editUser.email}</h2>
+                </div>
+                <button type="button" className="mini" onClick={() => { setEditUser(null); setEditForm(null); }}>Закрыть</button>
+              </div>
+              <div className="adminform">
+                <div className="adminform__row">
+                  <label className="field">
+                    Ник
+                    <input value={editForm.username} maxLength={20} onChange={(e) => setEditForm({ ...editForm, username: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    Тариф
+                    <select value={editForm.plan} onChange={(e) => setEditForm({ ...editForm, plan: e.target.value as 'free' | 'premium' })}>
+                      <option value="free">Обычный</option>
+                      <option value="premium">Премиум</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="field">
+                  Любимая функция
+                  <input value={editForm.favorite} maxLength={80} onChange={(e) => setEditForm({ ...editForm, favorite: e.target.value })} />
+                </label>
+                <label className="field">
+                  О себе
+                  <textarea value={editForm.bio} maxLength={600} onChange={(e) => setEditForm({ ...editForm, bio: e.target.value })} />
+                </label>
+                <div className="adminform__row">
+                  <label className="field">
+                    Ссылка на аватар
+                    <input value={editForm.avatarUrl} placeholder="https://…/koi-media/…/avatar-….webp" onChange={(e) => setEditForm({ ...editForm, avatarUrl: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    Ссылка на баннер
+                    <input value={editForm.bannerUrl} placeholder="https://…/koi-media/…/banner-….webp" onChange={(e) => setEditForm({ ...editForm, bannerUrl: e.target.value })} />
+                  </label>
+                </div>
+                <label className="adminform__check">
+                  <input type="checkbox" checked={editForm.showStatus} onChange={(e) => setEditForm({ ...editForm, showStatus: e.target.checked })} />
+                  Показывать статус «В сети»
+                </label>
+                <div className="admin__actions">
+                  <button type="button" className="btn btn--sm btn--accent" disabled={busy === editUser.id} onClick={() => void saveUser()}>
+                    {busy === editUser.id ? 'Сохраняем…' : 'Сохранить'}
+                  </button>
+                  <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setEditUser(null); setEditForm(null); }}>Отмена</button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {openUser && (
             <div className="panel">
               <div className="friends__head">
                 <div>
-                  <span className="kicker">Конфиги пользователя</span>
+                  <span className="kicker">Облачные конфиги</span>
                   <h2>{openUser.username || openUser.email}</h2>
                 </div>
-                <button type="button" className="mini" onClick={() => { setOpenUser(null); setViewCfg(null); }}>Закрыть</button>
+                <div className="admin__actions">
+                  <button type="button" className="mini mini--ok" onClick={startAddCfg}>Добавить конфиг</button>
+                  <button type="button" className="mini" onClick={() => { setOpenUser(null); setConfigs(null); setViewCfg(null); setCfgEdit(null); }}>Закрыть</button>
+                </div>
               </div>
               {configs === null ? (
                 <p className="muted">Загружаем конфиги…</p>
@@ -1228,17 +1522,67 @@ function AdminTab({ setMsg, ownerId }: { setMsg: (m: Msg) => void; ownerId: stri
                   {configs.map((c) => (
                     <li key={c.id}>
                       <div><b>{c.name}</b><small>обновлён {fmtDate(c.updated_at)}</small></div>
-                      <button type="button" className="mini" onClick={() => setViewCfg(c)}>JSON</button>
+                      <span className="admin__cfgact">
+                        <button type="button" className="mini" onClick={() => setViewCfg(viewCfg?.id === c.id ? null : c)}>JSON</button>
+                        <button type="button" className="mini" onClick={() => startEditCfg(c)}>Изменить</button>
+                        <button type="button" className="mini mini--danger" onClick={() => void deleteCfg(c)} disabled={busy === 'cfg'}>Удалить</button>
+                      </span>
                     </li>
                   ))}
                 </ul>
               )}
               {viewCfg && <pre className="jsonview">{JSON.stringify(viewCfg.payload, null, 2)}</pre>}
+              {cfgEdit && (
+                <div className="adminform">
+                  <label className="field">
+                    Название конфига
+                    <input value={cfgEdit.name} maxLength={60} placeholder="Например: PvP" onChange={(e) => setCfgEdit({ ...cfgEdit, name: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    JSON конфига (объект, до 64 КБ)
+                    <textarea value={cfgEdit.payload} spellCheck={false} onChange={(e) => setCfgEdit({ ...cfgEdit, payload: e.target.value })} />
+                  </label>
+                  <div className="admin__actions">
+                    <button type="button" className="btn btn--sm btn--accent" disabled={busy === 'cfg'} onClick={() => void saveCfg()}>
+                      {busy === 'cfg' ? 'Сохраняем…' : cfgEdit.id ? 'Сохранить конфиг' : 'Добавить конфиг'}
+                    </button>
+                    <button type="button" className="btn btn--sm btn--ghost" onClick={() => setCfgEdit(null)}>Отмена</button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
+
+          <div className="panel">
+            <div className="friends__head">
+              <div>
+                <span className="kicker">Журнал действий</span>
+                <h2>Последние действия админки</h2>
+              </div>
+              <span className="muted admin__hint">Хранятся последние 300 записей</span>
+            </div>
+            {audit.length === 0 ? (
+              <p className="muted">Пока пусто — здесь появятся твои действия в админке.</p>
+            ) : (
+              <ul className="auditlist">
+                {audit.map((a) => (
+                  <li key={a.id}>
+                    <b>{AUDIT_LABELS[a.action] || a.action}</b>
+                    {a.actor_email && <span className="muted">{a.actor_email}</span>}
+                    {a.target_id && <code>{a.target_id.slice(0, 8)}</code>}
+                    {a.details && Object.keys(a.details).length > 0 && <span className="muted">{JSON.stringify(a.details)}</span>}
+                    <small>{fmtDate(a.created_at)}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </>
       ) : (
-        <div className="panel"><p className="muted">Нет данных. Нажми «Обновить».</p></div>
+        <div className="panel">
+          <p className="muted">Нет данных.</p>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={() => { setLoading(true); void load(); }}>Повторить</button>
+        </div>
       )}
     </div>
   );
