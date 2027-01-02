@@ -652,6 +652,35 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
   .lightbox__close { top: 8px; right: 8px; }
   .sec { scroll-margin-top: 64px; }
 }
+/* ---------- motion ---------- */
+@keyframes koiRise { from { opacity: 0; transform: translate3d(0, 12px, 0); } to { opacity: 1; transform: none; } }
+@keyframes koiFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes koiPop { from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes koiAnn { from { opacity: 0; transform: translate(-50%, 18px) scale(0.97); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+@keyframes koiLightbox { from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.955); } to { opacity: 1; transform: none; } }
+@keyframes koiReveal { from { opacity: 0; transform: translate3d(0, 26px, 0) scale(0.985); } to { opacity: 1; transform: none; } }
+.route { animation: koiFade 0.34s ease both; }
+.tabview { display: grid; gap: 14px; animation: koiFade 0.26s ease both; }
+.tabview .panel, .tabview .tiles, .tabview .ov__row { animation: koiRise 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.editform, .adminform { animation: koiRise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.msg { animation: koiRise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.adminlist li, .cfglist li, .auditlist li, .flist li { animation: koiRise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.profile__banner-img, .profile__avatar img { animation: koiFade 0.45s ease both; }
+.profile__banner-decor { animation: koiFade 0.6s ease both; }
+.lightbox { animation: koiFade 0.2s ease both; }
+.lightbox__in { animation: koiLightbox 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.site-announce { animation: koiAnn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.faq details[open] p { animation: koiRise 0.26s ease both; }
+.mini, .linkbtn, .copybtn, .ptabs button, .profile__banner-btn { transition: scale 0.16s ease, background 0.2s, color 0.2s; }
+.btn:active, .mini:active, .linkbtn:active, .copybtn:active, .ptabs button:active, .profile__banner-btn:active { scale: 0.97; }
+.panel.authcard { animation: koiPop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@supports (animation-timeline: view()) {
+  .sec__head, .feat, .steps > li, .dl, .join, .gal__btn {
+    animation: koiReveal linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 26%;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

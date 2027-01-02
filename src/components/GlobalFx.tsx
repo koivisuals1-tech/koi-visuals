@@ -83,17 +83,33 @@ export function GlobalFx() {
       if (trail.length > 1) {
         for (let i = 1; i < trail.length; i++) {
           trail[i - 1].l -= dt * 2.4;
+          const prev = trail[i - 2];
           const a = trail[i - 1];
           const b = trail[i];
           if (a.l <= 0) continue;
+          // Smooth curve through the midpoints instead of hard polyline corners.
+          const x0 = prev ? (prev.x + a.x) / 2 : a.x;
+          const y0 = prev ? (prev.y + a.y) / 2 : a.y;
+          const x1 = (a.x + b.x) / 2;
+          const y1 = (a.y + b.y) / 2;
           c.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a.l * 0.5})`;
           c.lineWidth = a.l * 3;
           c.beginPath();
-          c.moveTo(a.x, a.y);
-          c.lineTo(b.x, b.y);
+          c.moveTo(x0, y0);
+          c.quadraticCurveTo(a.x, a.y, x1, y1);
           c.stroke();
         }
-        trail[trail.length - 1].l -= dt * 2.4;
+        const tailPrev = trail[trail.length - 2];
+        const tail = trail[trail.length - 1];
+        if (tail.l > 0) {
+          c.strokeStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${tail.l * 0.5})`;
+          c.lineWidth = tail.l * 3;
+          c.beginPath();
+          c.moveTo((tailPrev.x + tail.x) / 2, (tailPrev.y + tail.y) / 2);
+          c.lineTo(tail.x, tail.y);
+          c.stroke();
+        }
+        tail.l -= dt * 2.4;
       }
       trail = trail.filter((p) => p.l > 0);
 
@@ -144,7 +160,12 @@ export function GlobalFx() {
     };
 
     const onMove = (e: PointerEvent) => {
-      if (calm || inDeadZone(e)) return;
+      if (calm) return;
+      if (inDeadZone(e)) {
+        // Break the trail over panels so it never draws a line jumping across them.
+        trail = [];
+        return;
+      }
       accent = readAccent();
       trail.push({ x: e.clientX, y: e.clientY, l: 1 });
       if (trail.length > 180) trail.splice(0, trail.length - 180);

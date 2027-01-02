@@ -502,7 +502,7 @@ function ProfileScreen({ session, profile, profileLoading, setProfile, msg, setM
         <div className="profile">
           <div className={`profile__banner${profile?.banner_url ? ' has-image' : ''}`}>
             {profile?.banner_url ? (
-              <img className="profile__banner-img" src={profile.banner_url} alt="Баннер профиля" />
+              <img key={profile.banner_url} className="profile__banner-img" src={profile.banner_url} alt="Баннер профиля" />
             ) : (
               <span className="profile__banner-decor" aria-hidden="true" />
             )}
@@ -525,7 +525,7 @@ function ProfileScreen({ session, profile, profileLoading, setProfile, msg, setM
           <div className="profile__main">
             <div className="profile__avatar-wrap">
               <div className="profile__avatar">
-                <img src={profile?.avatar_url || asset('logo-192.png')} alt={`Аватар ${profile?.username || 'KoiVisuals'}`} width={112} height={112} />
+                <img key={profile?.avatar_url || 'logo'} src={profile?.avatar_url || asset('logo-192.png')} alt={`Аватар ${profile?.username || 'KoiVisuals'}`} width={112} height={112} />
               </div>
               <button
                 type="button"
@@ -585,8 +585,9 @@ function ProfileScreen({ session, profile, profileLoading, setProfile, msg, setM
           <button type="button" className="ptabs__out" onClick={signOut}>Выйти</button>
         </div>
 
-        {msg && <p className={`msg msg--${msg.kind}`} role="status">{msg.text}</p>}
+        {msg && <p key={msg.text} className={`msg msg--${msg.kind}`} role="status">{msg.text}</p>}
 
+        <div className="tabview" key={tab}>
         {profileLoading && !profile && <div className="panel"><p className="muted">Загружаем профиль…</p></div>}
 
         {tab === 'overview' && (
@@ -631,6 +632,7 @@ function ProfileScreen({ session, profile, profileLoading, setProfile, msg, setM
         {tab === 'configs' && <ConfigsTab uid={uid} setMsg={setMsg} />}
 
         {tab === 'admin' && isOwner && <AdminTab setMsg={setMsg} ownerId={uid} />}
+        </div>
       </div>
     </section>
   );

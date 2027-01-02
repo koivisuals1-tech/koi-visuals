@@ -44,6 +44,7 @@ function Announcement() {
 }
 
 export default function App() {
+  const location = useLocation();
   return (
     <ThemeProvider>
       <GlobalFx />
@@ -52,11 +53,13 @@ export default function App() {
         <RouteEffects />
         <Header />
         <div id="main">
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/account" element={<Account />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <div className="route" key={location.pathname}>
+            <Routes location={location}>
+              <Route path="/" element={<Home />} />
+              <Route path="/account" element={<Account />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </div>
         </div>
         <Footer />
         <Announcement />
