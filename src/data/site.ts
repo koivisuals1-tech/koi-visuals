@@ -10,9 +10,7 @@ export const SITE = {
   fabricLoader: '0.18+',
   java: '21',
   discord: 'https://discord.gg/cCnTueEJ2Q',
-  repo: 'https://github.com/koivisuals1-tech/koi-visuals',
   release: 'https://github.com/koivisuals1-tech/koi-visuals/releases/download/v2.0.4/koi-visuals-2.0.4.jar',
-  releasePage: 'https://github.com/koivisuals1-tech/koi-visuals/releases/tag/v2.0.4',
   siteUrl: 'https://koivisuals1-tech.github.io/koi-visuals/',
 } as const;
 

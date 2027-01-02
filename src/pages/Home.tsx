@@ -128,24 +128,6 @@ export function Home() {
           </div>
         </section>
 
-        <section className="sec" id="video">
-          <div className="sec__head">
-            <span className="kicker">Видео</span>
-            <h2>Кои в движении</h2>
-            <p>Живая запись первого экрана: два кои плывут по кругу, реагируют на курсор и меняют окрас по клику.</p>
-          </div>
-          <div className="video-box">
-            <video controls playsInline muted loop preload="metadata" poster={asset('media/pond-poster.jpg')}>
-              <source src={asset('media/gameplay.webm')} type="video/webm" />
-              <source src={asset('media/gameplay.mp4')} type="video/mp4" />
-            </video>
-            <div className="video-meta">
-              <span><Ico name="play" /> Первый экран · 1280×720</span>
-              <span>KoiVisuals {SITE.version}</span>
-            </div>
-          </div>
-        </section>
-
         <section className="sec" id="install">
           <div className="sec__head">
             <span className="kicker">Установка</span>
@@ -184,15 +166,11 @@ export function Home() {
             <div className="dl__main">
               <span className="kicker">Скачать</span>
               <h2>KoiVisuals {SITE.version}</h2>
-              <p>Для Minecraft Java {SITE.minecraft}, Fabric Loader {SITE.fabricLoader}, Java {SITE.java}. Файл лежит в GitHub Releases.</p>
+              <p>Для Minecraft Java {SITE.minecraft}, Fabric Loader {SITE.fabricLoader}, Java {SITE.java}. Один JAR — скачивание начнётся сразу.</p>
               <div className="dl__cta">
                 <a className="btn btn--accent" href={SITE.release} target="_blank" rel="noopener noreferrer">
                   <Ico name="down" />
                   Скачать {SITE.jarFile}
-                </a>
-                <a className="btn btn--ghost" href={SITE.releasePage} target="_blank" rel="noopener noreferrer">
-                  Страница релиза
-                  <Ico name="ext" />
                 </a>
               </div>
               <div className="dl__req">

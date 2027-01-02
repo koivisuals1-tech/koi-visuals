@@ -4,7 +4,6 @@ import { asset, SITE } from '../data/site';
 export const NAV_ITEMS = [
   { id: 'features', label: 'Функции' },
   { id: 'gallery', label: 'Галерея' },
-  { id: 'video', label: 'Видео' },
   { id: 'install', label: 'Установка' },
   { id: 'download', label: 'Скачать' },
   { id: 'faq', label: 'FAQ' },

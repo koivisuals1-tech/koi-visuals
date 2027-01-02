@@ -28,18 +28,17 @@ const UNIFORM_NAMES = ['t', 'head', 'rot', 'amp', 'sc', 'tilt', 'c'] as const;
 
 /**
  * The original KoiVisuals first screen: two WebGL koi circling in yin-yang,
- * a translucent canvas FX layer (trail, ripples, sparks) and click-to-recolor.
+ * click-to-recolor and accent switch. Pointer trails, ripples and sparks live
+ * in the global background layer (GlobalFx) so they work on every page.
  */
 export function KoiHero() {
-  const fxRef = useRef<HTMLCanvasElement>(null);
   const koiRef = useRef<HTMLCanvasElement>(null);
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
   useEffect(() => {
-    const fx = fxRef.current;
     const koi = koiRef.current;
-    if (!fx || !koi) return;
+    if (!koi) return;
 
     let disposed = false;
     const root = document.documentElement;
@@ -48,18 +47,13 @@ export function KoiHero() {
     const prevAccentInk = root.style.getPropertyValue('--accent-ink');
 
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const on = { trail: true, ripple: true };
     let skin = 0;
     let col = [...SKINS[0]];
     const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2, seen: 0 };
     const sm = { x: 0, y: 0 };
-    let trail: { x: number; y: number; l: number }[] = [];
-    let waves: { x: number; y: number; r: number; l: number }[] = [];
-    let sparks: { x: number; y: number; vx: number; vy: number; l: number }[] = [];
     let boost = 0;
     let pulse = 0;
 
-    const c = fx.getContext('2d');
     const gl = koi.getContext('webgl', { premultipliedAlpha: true }) as WebGLRenderingContext | null;
 
     const applyAccent = () => {
@@ -74,20 +68,6 @@ export function KoiHero() {
       mouse.x = e.clientX;
       mouse.y = e.clientY;
       mouse.seen = 1;
-      if (on.trail && !calm) trail.push({ x: e.clientX, y: e.clientY, l: 1 });
-    };
-    const onDown = (e: PointerEvent) => {
-      if (!on.ripple) return;
-      const x = e.clientX;
-      const y = e.clientY;
-      waves.push({ x, y, r: 0, l: 1 });
-      if (!calm) {
-        for (let i = 0; i < 22; i++) {
-          const a = Math.random() * 6.28;
-          const s = 1 + Math.random() * 5;
-          sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, l: 1 });
-        }
-      }
     };
     const poke = () => {
       skin = (skin + 1) % SKINS.length;
@@ -103,7 +83,6 @@ export function KoiHero() {
     };
 
     window.addEventListener('pointermove', onMove, { passive: true });
-    window.addEventListener('pointerdown', onDown, { passive: true });
     koi.addEventListener('click', poke);
     koi.addEventListener('keydown', onKey);
 
@@ -178,19 +157,16 @@ export function KoiHero() {
       return im;
     });
 
-    let W = 0;
-    let H = 0;
-    const size = () => {
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+    const sizeKoi = () => {
       const d = Math.min(window.devicePixelRatio || 1, 2);
       W = window.innerWidth;
       H = window.innerHeight;
-      fx.width = Math.round(W * d);
-      fx.height = Math.round(H * d);
-      c?.setTransform(d, 0, 0, d, 0, 0);
       koi.width = koi.height = Math.round(koi.clientWidth * d);
     };
-    size();
-    window.addEventListener('resize', size);
+    sizeKoi();
+    window.addEventListener('resize', sizeKoi);
 
     let raf = 0;
     let last = 0;
@@ -231,50 +207,6 @@ export function KoiHero() {
         });
       }
 
-      if (c) {
-        c.clearRect(0, 0, W, H);
-        const rgb = col.map(Math.round);
-        c.lineCap = 'round';
-        trail.forEach((p) => (p.l -= dt * 2.4));
-        trail = trail.filter((p) => p.l > 0);
-        for (let i = 1; i < trail.length; i++) {
-          const a = trail[i - 1];
-          const b = trail[i];
-          c.strokeStyle = `rgba(${rgb},${b.l * 0.5})`;
-          c.lineWidth = b.l * 3;
-          c.beginPath();
-          c.moveTo(a.x, a.y);
-          c.lineTo(b.x, b.y);
-          c.stroke();
-        }
-        for (const w of waves) {
-          w.r += f * 5;
-          w.l -= dt * 0.9;
-          for (let i = 0; i < 3; i++) {
-            const r = w.r - i * 26;
-            if (r > 0) {
-              c.strokeStyle = `rgba(255,255,255,${Math.max(w.l, 0) * (0.5 - i * 0.14)})`;
-              c.lineWidth = 1.5;
-              c.beginPath();
-              c.arc(w.x, w.y, r, 0, 7);
-              c.stroke();
-            }
-          }
-        }
-        waves = waves.filter((w) => w.l > 0);
-        for (const s of sparks) {
-          s.x += s.vx * f;
-          s.y += s.vy * f;
-          s.vx *= 0.96;
-          s.vy *= 0.96;
-          s.l -= dt * 1.4;
-          c.fillStyle = `rgba(${rgb},${Math.max(s.l, 0)})`;
-          c.beginPath();
-          c.arc(s.x, s.y, 3 * Math.max(s.l, 0), 0, 7);
-          c.fill();
-        }
-        sparks = sparks.filter((s) => s.l > 0);
-      }
     };
     raf = requestAnimationFrame(frame);
 
@@ -294,9 +226,8 @@ export function KoiHero() {
       disposed = true;
       cancelAnimationFrame(raf);
       io?.disconnect();
-      window.removeEventListener('resize', size);
+      window.removeEventListener('resize', sizeKoi);
       window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerdown', onDown);
       koi.removeEventListener('click', poke);
       koi.removeEventListener('keydown', onKey);
       imgs.forEach((im) => {
@@ -315,7 +246,6 @@ export function KoiHero() {
 
   return (
     <header className="koi-hero" id="top">
-      <canvas className="koi-fx" ref={fxRef} aria-hidden="true" />
       <canvas
         className="koi-canvas"
         ref={koiRef}

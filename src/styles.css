@@ -31,6 +31,10 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
+.app { position: relative; z-index: 1; min-height: 100svh; display: flex; flex-direction: column; }
+#main { flex: 1; }
+/* Full-page background FX layer (trail, ripples, sparks) behind the content. */
+.global-fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 body::before {
   content: '';
   position: fixed;
@@ -451,7 +455,7 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
   justify-content: center;
   padding: 70px 20px 30px;
   text-align: center;
-  background: #000;
+  background: transparent;
   color: #f4f0ed;
   overflow: hidden;
 }
@@ -471,8 +475,16 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
   height: auto;
   cursor: pointer;
   touch-action: pan-y;
-  border-radius: 50%;
+  border-radius: 0;
   background: transparent;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.koi-canvas:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.5);
+  outline-offset: -18px;
+  border-radius: 36px;
 }
 .koi-hero h1 {
   margin: 0;
